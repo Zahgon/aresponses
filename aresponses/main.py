@@ -45,13 +45,10 @@ class RawResponse(StreamResponse):
         self._body = body
 
     async def _start(self, request, *_, **__):
-        self._req = request
-        self._keep_alive = False
-        writer = self._payload_writer = request._payload_writer
-        return writer
+        pass
 
     async def write_eof(self, *_, **__):  # noqa
-        await super().write_eof(self._body)
+        pass
 
 
 class Route:
@@ -72,22 +69,7 @@ class Route:
         self.repeat = repeat
 
     async def matches(self, request):
-        path_to_match = request.path_qs if self.match_querystring else request.path
-
-        if not _text_matches_pattern(self.host_pattern, request.host):
-            return False
-
-        if not _text_matches_pattern(self.path_pattern, path_to_match):
-            return False
-
-        if not _text_matches_pattern(self.method_pattern, request.method.lower()):
-            return False
-
-        if self.body_pattern != ANY:
-            if not _text_matches_pattern(self.body_pattern, await request.text()):
-                return False
-
-        return True
+        pass
 
     def __str__(self):
         return (
@@ -129,17 +111,10 @@ class ResponsesMockServer(BaseTestServer):
         super().__init__(scheme=scheme, host=host, **kwargs)
 
     async def _make_runner(self, debug=True, **kwargs):
-        srv = Server(self._handler, loop=self._loop, debug=True, **kwargs)
-        return ServerRunner(srv, debug=debug, **kwargs)
+        pass
 
     async def _handler(self, request):
-        self._request_count += 1
-        route, response = await self._find_response(request)
-        # ensures the request content is loaded even if the handler didn't
-        # need it. This makes it available in`aresponses.history`
-        await request.read()
-        self._history.append(RoutingLog(request, route, response))
-        return response
+        pass
 
     def add(
         self,
@@ -169,96 +144,21 @@ class ResponsesMockServer(BaseTestServer):
         :param repeat:
         :return:
         """
-        if isinstance(host_pattern, str):
-            host_pattern = host_pattern.lower()
-
-        if isinstance(method_pattern, str):
-            method_pattern = method_pattern.lower()
-
-        if route is None:
-            route = Route(
-                method_pattern=method_pattern,
-                host_pattern=host_pattern,
-                path_pattern=path_pattern,
-                body_pattern=body_pattern,
-                match_querystring=match_querystring,
-                repeat=repeat,
-            )
-
-        self._responses.append((route, response))
+        pass
 
     def add_local_passthrough(self, repeat=INFINITY):
-        self.add(host_pattern=self.LOCALHOST, repeat=repeat, response=self.passthrough)
+        pass
 
     async def _find_response(self, request):
-        for i, (route, response) in enumerate(self._responses):
-            if not await route.matches(request):
-                continue
-
-            route.repeat -= 1
-
-            if route.repeat <= 0:
-                del self._responses[i]
-            else:
-                self._responses[i] = (route, copy(response))
-
-            if i > 0 and self._first_unordered_route is None:
-                self._first_unordered_route = route
-
-            response = await self._prepare_response(request, response)
-            return route, response
-
-        self._unmatched_requests.append(request)
-        return None, None
+        pass
 
     async def _prepare_response(self, request, response):
         """Prepare response, depends on type."""
-        if asyncio.iscoroutinefunction(response):
-            return await response(request)
-
-        if callable(response):
-            return response(request)
-
-        if isinstance(response, str):
-            return self.Response(body=response)
-
-        if isinstance(response, (dict, list)):
-            return json_response(data=response)
-
-        return response
+        pass
 
     async def passthrough(self, request):
         """Make non-mocked network request"""
-
-        class DirectTcpConnector(TCPConnector):
-            def _resolve_host(slf, *args, **kwargs):  # noqa
-                return self._old_resolver_mock(slf, *args, **kwargs)
-
-        class DirectClientRequest(ClientRequest):
-            def is_ssl(slf) -> bool:  # noqa
-                return slf._aresponses_direct_is_ssl()
-
-        connector = DirectTcpConnector()
-
-        original_request = request.clone(
-            scheme="https" if request.headers["AResponsesIsSSL"] else "http"
-        )
-
-        headers = {k: v for k, v in request.headers.items() if k != "AResponsesIsSSL"}
-
-        async with ClientSession(
-            connector=connector, request_class=DirectClientRequest
-        ) as session:
-            request_method = getattr(session, request.method.lower())
-            async with request_method(
-                original_request.url, headers=headers, data=(await request.read())
-            ) as r:
-                headers = {
-                    k: v for k, v in r.headers.items() if k.lower() == "content-type"
-                }
-                data = await r.read()
-                response = self.Response(body=data, status=r.status, headers=headers)
-                return response
+        pass
 
     async def __aenter__(self) -> "ResponsesMockServer":
         await self.start_server(loop=self._loop)
@@ -266,16 +166,7 @@ class ResponsesMockServer(BaseTestServer):
         self._old_resolver_mock = TCPConnector._resolve_host
 
         async def _resolver_mock(_self, host, port, traces=None):
-            return [
-                {
-                    "hostname": host,
-                    "host": "127.0.0.1",
-                    "port": self.port,
-                    "family": _self._family,
-                    "proto": 0,
-                    "flags": 0,
-                }
-            ]
+            pass
 
         TCPConnector._resolve_host = _resolver_mock
 
@@ -283,7 +174,7 @@ class ResponsesMockServer(BaseTestServer):
         ClientRequest._aresponses_direct_is_ssl = ClientRequest.is_ssl
 
         def new_is_ssl(_self):
-            return False
+            pass
 
         ClientRequest.is_ssl = new_is_ssl
 
@@ -291,10 +182,7 @@ class ResponsesMockServer(BaseTestServer):
         self._old_init = ClientRequest.__init__
 
         def new_init(_self, *largs, **kwargs):
-            self._old_init(_self, *largs, **kwargs)
-
-            is_ssl = "1" if self._old_is_ssl(_self) else ""
-            _self.update_headers({**_self.headers, "AResponsesIsSSL": is_ssl})
+            pass
 
         ClientRequest.__init__ = new_init
 
@@ -308,32 +196,20 @@ class ResponsesMockServer(BaseTestServer):
         await self.close()
 
     def assert_no_unused_routes(self, ignore_infinite_repeats=False):
-        for route, _ in self._responses:
-            if not ignore_infinite_repeats or route.repeat != self.INFINITY:
-                raise UnusedRouteError(f"Unused Route: {route}")
+        pass
 
     def assert_called_in_order(self):
-        if self._first_unordered_route is not None:
-            raise UnorderedRouteCallError(
-                f"Route used out of order: {self._first_unordered_route}"
-            )
+        pass
 
     def assert_all_requests_matched(self):
-        if self._unmatched_requests:
-            request = self._unmatched_requests[0]
-            raise NoRouteFoundError(
-                f"No match found for request: "
-                f"{request.method} {request.host} {request.path}"
-            )
+        pass
 
     def assert_plan_strictly_followed(self):
-        self.assert_no_unused_routes()
-        self.assert_called_in_order()
-        self.assert_all_requests_matched()
+        pass
 
     @property
     def history(self) -> List[RoutingLog]:
-        return self._history
+        pass
 
 
 @asyncio_fixture()
